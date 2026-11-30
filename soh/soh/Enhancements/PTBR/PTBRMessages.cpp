@@ -538,7 +538,7 @@ void PTBR_OnOpenText(
 void RegisterPTBRMessages() {
     COND_HOOK(
         OnOpenText,
-        true,
+        false,
         PTBR_OnOpenText
     );
 }

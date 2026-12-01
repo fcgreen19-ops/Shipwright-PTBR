@@ -607,7 +607,7 @@ void OnPlayerUpdate() {
     }
 
     Input* input = gPlayState->state.input;
-    const bool zTargeted = (player->targetedActor != nullptr);
+    const bool zTargeted = (player->focusActor != nullptr);
     const bool holdingShield = (player->stateFlags1 & PLAYER_STATE1_SHIELDING) != 0 ||
                                CHECK_BTN_ALL(input->cur.button, BTN_R);
     const bool pressedA = CHECK_BTN_ALL(input->press.button, BTN_A);
@@ -622,7 +622,7 @@ void OnPlayerUpdate() {
                                4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
                                &gSfxDefaultReverb);
 
-        Actor* target = player->targetedActor;
+        Actor* target = player->focusActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kBashRange) {
             const int16_t yawToTarget = Actor_WorldYawTowardActor(&player->actor, target);
             if (std::abs(AngleDiff(player->actor.shape.rot.y, yawToTarget)) < 0x3000) {
@@ -640,7 +640,7 @@ void OnPlayerUpdate() {
 
     // HELM SPLITTER: Z-Target + Jump Attack (A) against Stunned Enemy
     if (sHelmState == 0 && zTargeted && pressedA && onGround) {
-        Actor* target = player->targetedActor;
+        Actor* target = player->focusActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kHelmTriggerRange &&
             target->freezeTimer > 0) {
             sHelmState = 1;
@@ -738,6 +738,7 @@ void OnActorUpdate(void* actorPtr) {
     }
 }
 } // namespace TPCombat
+
 
 
 

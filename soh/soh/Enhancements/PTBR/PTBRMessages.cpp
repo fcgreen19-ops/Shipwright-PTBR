@@ -607,7 +607,7 @@ void OnPlayerUpdate() {
     }
 
     Input* input = gPlayState->state.input;
-    const bool zTargeted = (player->targetActor != nullptr);
+    const bool zTargeted = (player->targetedActor != nullptr);
     const bool holdingShield = (player->stateFlags1 & PLAYER_STATE1_SHIELDING) != 0 ||
                                CHECK_BTN_ALL(input->cur.button, BTN_R);
     const bool pressedA = CHECK_BTN_ALL(input->press.button, BTN_A);
@@ -622,12 +622,11 @@ void OnPlayerUpdate() {
                                4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
                                &gSfxDefaultReverb);
 
-        Actor* target = player->targetActor;
+        Actor* target = player->targetedActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kBashRange) {
             const int16_t yawToTarget = Actor_WorldYawTowardActor(&player->actor, target);
             if (std::abs(AngleDiff(player->actor.shape.rot.y, yawToTarget)) < 0x3000) {
-                Actor_SetColorFilter(target, COLORFILTER_COLORFLAG_BLUE, 255,
-                                     COLORFILTER_BUFFLAG_OPA, 48);
+                Actor_SetColorFilter(target, 0x0000, 255, 0x8000, 48);
                 target->freezeTimer = 48;
                 target->speedXZ = -6.5f;
                 target->world.rot.y = yawToTarget;
@@ -641,7 +640,7 @@ void OnPlayerUpdate() {
 
     // HELM SPLITTER: Z-Target + Jump Attack (A) against Stunned Enemy
     if (sHelmState == 0 && zTargeted && pressedA && onGround) {
-        Actor* target = player->targetActor;
+        Actor* target = player->targetedActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kHelmTriggerRange &&
             target->freezeTimer > 0) {
             sHelmState = 1;
@@ -676,8 +675,7 @@ void OnPlayerUpdate() {
             sHelmTarget->colChkInfo.health = (sHelmTarget->colChkInfo.health > bonusDmg)
                                                  ? (sHelmTarget->colChkInfo.health - bonusDmg)
                                                  : 0;
-            Actor_SetColorFilter(sHelmTarget, COLORFILTER_COLORFLAG_RED, 255,
-                                 COLORFILTER_BUFFLAG_OPA, 16);
+            Actor_SetColorFilter(sHelmTarget, 0x4000, 255, 0x8000, 16);
             sHelmTarget->freezeTimer = 12;
             sHitStopFrames = 3;
             Audio_PlaySoundGeneral(NA_SE_IT_SWORD_STRIKE_HARD, &sHelmTarget->projectedPos,
@@ -740,6 +738,7 @@ void OnActorUpdate(void* actorPtr) {
     }
 }
 } // namespace TPCombat
+
 
 
 void RegisterPTBRMessages() {

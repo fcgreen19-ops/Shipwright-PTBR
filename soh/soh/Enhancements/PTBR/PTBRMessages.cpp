@@ -611,16 +611,16 @@ void OnPlayerUpdate() {
     const bool holdingShield = (player->stateFlags1 & PLAYER_STATE1_SHIELDING) != 0 ||
                                CHECK_BTN_ALL(input->cur.button, BTN_R);
     const bool pressedA = CHECK_BTN_ALL(input->press.button, BTN_A);
+    const bool onGround = (player->actor.bgCheckFlags & 1) != 0;
 
     // SHIELD BASH: Z-Target + Shield (R) + Action (A)
-    if (zTargeted && holdingShield && pressedA && sBashCooldown == 0 &&
-        (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+    if (zTargeted && holdingShield && pressedA && sBashCooldown == 0 && onGround) {
         sBashCooldown = 26;
         player->actor.speedXZ = 12.0f;
         player->actor.world.rot.y = player->actor.shape.rot.y;
-        Audio_PlaySfxGeneral(NA_SE_IT_SHIELD_REFLECT_SW, &player->actor.projectedPos,
-                             4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
-                             &gSfxDefaultReverb);
+        Audio_PlaySoundGeneral(NA_SE_IT_SHIELD_REFLECT_SW, &player->actor.projectedPos,
+                               4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                               &gSfxDefaultReverb);
 
         Actor* target = player->targetActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kBashRange) {
@@ -632,16 +632,15 @@ void OnPlayerUpdate() {
                 target->speedXZ = -6.5f;
                 target->world.rot.y = yawToTarget;
                 sHitStopFrames = 2;
-                Audio_PlaySfxGeneral(NA_SE_IT_SHIELD_BOUND, &target->projectedPos,
-                                     4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
-                                     &gSfxDefaultReverb);
+                Audio_PlaySoundGeneral(NA_SE_IT_SHIELD_BOUND, &target->projectedPos,
+                                       4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                       &gSfxDefaultReverb);
             }
         }
     }
 
     // HELM SPLITTER: Z-Target + Jump Attack (A) against Stunned Enemy
-    if (sHelmState == 0 && zTargeted && pressedA &&
-        (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+    if (sHelmState == 0 && zTargeted && pressedA && onGround) {
         Actor* target = player->targetActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kHelmTriggerRange &&
             target->freezeTimer > 0) {
@@ -651,9 +650,9 @@ void OnPlayerUpdate() {
             player->actor.velocity.y = 12.5f;
             player->actor.speedXZ = 10.5f;
             player->actor.world.rot.y = Actor_WorldYawTowardActor(&player->actor, target);
-            Audio_PlaySfxGeneral(NA_SE_VO_LI_SWORD_N, &player->actor.projectedPos,
-                                 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
-                                 &gSfxDefaultReverb);
+            Audio_PlaySoundGeneral(NA_SE_VO_LI_SWORD_N, &player->actor.projectedPos,
+                                   4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                   &gSfxDefaultReverb);
         }
     } else if (sHelmState == 1) {
         --sHelmTimer;
@@ -668,6 +667,7 @@ void OnPlayerUpdate() {
             }
         } else {
             sHelmState = 0;
+            sHelmTarget = nullptr;
         }
     } else if (sHelmState == 2) {
         --sHelmTimer;
@@ -680,12 +680,12 @@ void OnPlayerUpdate() {
                                  COLORFILTER_BUFFLAG_OPA, 16);
             sHelmTarget->freezeTimer = 12;
             sHitStopFrames = 3;
-            Audio_PlaySfxGeneral(NA_SE_IT_SWORD_STRIKE_HARD, &sHelmTarget->projectedPos,
-                                 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
-                                 &gSfxDefaultReverb);
+            Audio_PlaySoundGeneral(NA_SE_IT_SWORD_STRIKE_HARD, &sHelmTarget->projectedPos,
+                                   4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                   &gSfxDefaultReverb);
             sHelmState = 0;
             sHelmTarget = nullptr;
-        } else if (sHelmTimer <= 0 || (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+        } else if (sHelmTimer <= 0 || onGround) {
             sHelmState = 0;
             sHelmTarget = nullptr;
         }
@@ -722,7 +722,7 @@ void OnActorUpdate(void* actorPtr) {
 
     if (isAgileEnemy && linkAirborneAttack &&
         actor->xzDistToPlayer > 110.0f && actor->xzDistToPlayer < 290.0f &&
-        (actor->bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+        (actor->bgCheckFlags & 1) != 0) {
         actor->velocity.y = 6.5f;
         actor->speedXZ = 9.0f;
         actor->world.rot.y = static_cast<int16_t>(enemyToPlayerYaw + 0x4000);
@@ -734,12 +734,13 @@ void OnActorUpdate(void* actorPtr) {
     if (player->meleeWeaponState != 0 && sHelmState == 0 &&
         actor->xzDistToPlayer < 115.0f && (gPlayState->gameplayFrames % 18) == 0) {
         player->actor.speedXZ = -4.5f;
-        Audio_PlaySfxGeneral(NA_SE_IT_SHIELD_BOUND, &actor->projectedPos,
-                             4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
-                             &gSfxDefaultReverb);
+        Audio_PlaySoundGeneral(NA_SE_IT_SHIELD_BOUND, &actor->projectedPos,
+                               4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                               &gSfxDefaultReverb);
     }
 }
 } // namespace TPCombat
+
 
 void RegisterPTBRMessages() {
     COND_HOOK(

@@ -535,13 +535,225 @@ void PTBR_OnOpenText(
 
 } // namespace
 
+// === CUSTOM TWILIGHT PRINCESS COMBAT & VEGA 3 PERFORMANCE PATCH ===
+#include "global.h"
+#include <cmath>
+
+extern "C" {
+extern PlayState* gPlayState;
+}
+
+namespace TPCombat {
+constexpr float kDistantPropCullDist = 2600.0f;
+constexpr float kBashRange = 135.0f;
+constexpr float kHelmTriggerRange = 165.0f;
+constexpr float kEnemyAiRange = 360.0f;
+
+int sBashCooldown = 0;
+int sHelmState = 0;
+int sHelmTimer = 0;
+int sHitStopFrames = 0;
+Actor* sHelmTarget = nullptr;
+
+inline bool IsCombatEnemy(Actor* actor) {
+    return actor != nullptr && actor->update != nullptr &&
+           actor->category == ACTORCAT_ENEMY && actor->colChkInfo.health > 0;
+}
+
+inline int16_t AngleDiff(int16_t a, int16_t b) {
+    return static_cast<int16_t>(a - b);
+}
+
+void ResetState() {
+    sBashCooldown = 0;
+    sHelmState = 0;
+    sHelmTimer = 0;
+    sHitStopFrames = 0;
+    sHelmTarget = nullptr;
+}
+
+void OnShouldActorUpdate(void* actorPtr, bool* should) {
+    if (should == nullptr || !(*should) || gPlayState == nullptr || actorPtr == nullptr) {
+        return;
+    }
+    Actor* actor = static_cast<Actor*>(actorPtr);
+    if (actor->category == ACTORCAT_PROP && actor->xzDistToPlayer > kDistantPropCullDist &&
+        (actor->flags & ACTOR_FLAG_UPDATE_CULLING_DISABLED) == 0) {
+        *should = false;
+    }
+}
+
+void OnPlayerUpdate() {
+    if (gPlayState == nullptr) {
+        return;
+    }
+    Player* player = GET_PLAYER(gPlayState);
+    if (player == nullptr) {
+        return;
+    }
+
+    if (sHitStopFrames > 0) {
+        --sHitStopFrames;
+        player->actor.speedXZ *= 0.25f;
+        return;
+    }
+
+    if (sBashCooldown > 0) {
+        --sBashCooldown;
+    }
+
+    Input* input = gPlayState->state.input;
+    const bool zTargeted = (player->targetActor != nullptr);
+    const bool holdingShield = (player->stateFlags1 & PLAYER_STATE1_SHIELDING) != 0 ||
+                               CHECK_BTN_ALL(input->cur.button, BTN_R);
+    const bool pressedA = CHECK_BTN_ALL(input->press.button, BTN_A);
+
+    // SHIELD BASH: Z-Target + Shield (R) + Action (A)
+    if (zTargeted && holdingShield && pressedA && sBashCooldown == 0 &&
+        (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+        sBashCooldown = 26;
+        player->actor.speedXZ = 12.0f;
+        player->actor.world.rot.y = player->actor.shape.rot.y;
+        Audio_PlaySfxGeneral(NA_SE_IT_SHIELD_REFLECT_SW, &player->actor.projectedPos,
+                             4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultReverb);
+
+        Actor* target = player->targetActor;
+        if (IsCombatEnemy(target) && target->xzDistToPlayer <= kBashRange) {
+            const int16_t yawToTarget = Actor_WorldYawTowardActor(&player->actor, target);
+            if (std::abs(AngleDiff(player->actor.shape.rot.y, yawToTarget)) < 0x3000) {
+                Actor_SetColorFilter(target, COLORFILTER_COLORFLAG_BLUE, 255,
+                                     COLORFILTER_BUFFLAG_OPA, 48);
+                target->freezeTimer = 48;
+                target->speedXZ = -6.5f;
+                target->world.rot.y = yawToTarget;
+                sHitStopFrames = 2;
+                Audio_PlaySfxGeneral(NA_SE_IT_SHIELD_BOUND, &target->projectedPos,
+                                     4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                     &gSfxDefaultReverb);
+            }
+        }
+    }
+
+    // HELM SPLITTER: Z-Target + Jump Attack (A) against Stunned Enemy
+    if (sHelmState == 0 && zTargeted && pressedA &&
+        (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+        Actor* target = player->targetActor;
+        if (IsCombatEnemy(target) && target->xzDistToPlayer <= kHelmTriggerRange &&
+            target->freezeTimer > 0) {
+            sHelmState = 1;
+            sHelmTimer = 24;
+            sHelmTarget = target;
+            player->actor.velocity.y = 12.5f;
+            player->actor.speedXZ = 10.5f;
+            player->actor.world.rot.y = Actor_WorldYawTowardActor(&player->actor, target);
+            Audio_PlaySfxGeneral(NA_SE_VO_LI_SWORD_N, &player->actor.projectedPos,
+                                 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultReverb);
+        }
+    } else if (sHelmState == 1) {
+        --sHelmTimer;
+        if (IsCombatEnemy(sHelmTarget)) {
+            const int16_t yaw = Actor_WorldYawTowardActor(&player->actor, sHelmTarget);
+            player->actor.world.rot.y = yaw;
+            player->actor.shape.rot.y = yaw;
+            if (sHelmTarget->xzDistToPlayer < 45.0f || sHelmTimer <= 10) {
+                sHelmState = 2;
+                player->actor.velocity.y = -11.0f;
+                player->actor.speedXZ = 6.0f;
+            }
+        } else {
+            sHelmState = 0;
+        }
+    } else if (sHelmState == 2) {
+        --sHelmTimer;
+        if (IsCombatEnemy(sHelmTarget) && sHelmTarget->xzDistToPlayer < 75.0f) {
+            const uint8_t bonusDmg = 3;
+            sHelmTarget->colChkInfo.health = (sHelmTarget->colChkInfo.health > bonusDmg)
+                                                 ? (sHelmTarget->colChkInfo.health - bonusDmg)
+                                                 : 0;
+            Actor_SetColorFilter(sHelmTarget, COLORFILTER_COLORFLAG_RED, 255,
+                                 COLORFILTER_BUFFLAG_OPA, 16);
+            sHelmTarget->freezeTimer = 12;
+            sHitStopFrames = 3;
+            Audio_PlaySfxGeneral(NA_SE_IT_SWORD_STRIKE_HARD, &sHelmTarget->projectedPos,
+                                 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultReverb);
+            sHelmState = 0;
+            sHelmTarget = nullptr;
+        } else if (sHelmTimer <= 0 || (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+            sHelmState = 0;
+            sHelmTarget = nullptr;
+        }
+    }
+}
+
+void OnActorUpdate(void* actorPtr) {
+    Actor* actor = static_cast<Actor*>(actorPtr);
+    if (gPlayState == nullptr || !IsCombatEnemy(actor)) {
+        return;
+    }
+    if (actor->xzDistToPlayer > kEnemyAiRange || actor->freezeTimer > 0) {
+        return;
+    }
+
+    Player* player = GET_PLAYER(gPlayState);
+    if (player == nullptr) {
+        return;
+    }
+
+    const int16_t enemyToPlayerYaw = Actor_WorldYawTowardActor(actor, &player->actor);
+    const bool enemyFacingLink = std::abs(AngleDiff(actor->shape.rot.y, enemyToPlayerYaw)) < 0x2800;
+    if (!enemyFacingLink) {
+        return;
+    }
+
+    // Agile enemies side-hop un-baited mid-range jump attacks
+    const bool isAgileEnemy = (actor->id == ACTOR_EN_TEST ||
+                               actor->id == ACTOR_EN_ZF ||
+                               actor->id == ACTOR_EN_WF);
+    const bool linkAirborneAttack = (player->actor.velocity.y > 3.5f) &&
+                                    (player->meleeWeaponState != 0) &&
+                                    (sHelmState == 0);
+
+    if (isAgileEnemy && linkAirborneAttack &&
+        actor->xzDistToPlayer > 110.0f && actor->xzDistToPlayer < 290.0f &&
+        (actor->bgCheckFlags & BGCHECKFLAG_GROUND) != 0) {
+        actor->velocity.y = 6.5f;
+        actor->speedXZ = 9.0f;
+        actor->world.rot.y = static_cast<int16_t>(enemyToPlayerYaw + 0x4000);
+        actor->freezeTimer = 10;
+        return;
+    }
+
+    // Armed enemies brace & deflect predictable frontal slashes when not stunned
+    if (player->meleeWeaponState != 0 && sHelmState == 0 &&
+        actor->xzDistToPlayer < 115.0f && (gPlayState->gameplayFrames % 18) == 0) {
+        player->actor.speedXZ = -4.5f;
+        Audio_PlaySfxGeneral(NA_SE_IT_SHIELD_BOUND, &actor->projectedPos,
+                             4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultReverb);
+    }
+}
+} // namespace TPCombat
+
 void RegisterPTBRMessages() {
     COND_HOOK(
         OnOpenText,
         false,
         PTBR_OnOpenText
     );
+
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::ShouldActorUpdate>(
+        TPCombat::OnShouldActorUpdate);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnPlayerUpdate>(
+        TPCombat::OnPlayerUpdate);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnActorUpdate>(
+        TPCombat::OnActorUpdate);
+    GameInteractor::Instance->RegisterGameHook<GameInteractor::OnExitGame>(
+        [](int32_t) { TPCombat::ResetState(); });
 }
 
 static RegisterShipInitFunc
-    ptbrMessagesInit(RegisterPTBRMessages);
+ptbrMessagesInit(RegisterPTBRMessages);
+

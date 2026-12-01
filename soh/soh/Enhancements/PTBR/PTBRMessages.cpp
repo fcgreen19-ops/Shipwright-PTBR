@@ -536,12 +536,16 @@ void PTBR_OnOpenText(
 } // namespace
 
 // === CUSTOM TWILIGHT PRINCESS COMBAT & VEGA 3 PERFORMANCE PATCH ===
-#include "global.h"
 #include <cmath>
 
 extern "C" {
+#include "z64.h"
+#include "macros.h"
+#include "functions.h"
+#include "variables.h"
 extern PlayState* gPlayState;
 }
+
 
 namespace TPCombat {
 constexpr float kDistantPropCullDist = 2600.0f;

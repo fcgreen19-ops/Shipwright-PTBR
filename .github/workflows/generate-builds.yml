@@ -314,10 +314,9 @@ jobs:
     - name: Upload build
       uses: actions/upload-artifact@v7
       with:
-       name: soh-windows
-       path: |
-          build-windows/**/*.exe
-          build-windows/*.exe
+        name: soh-windows
+        path: x64/Release/soh.exe
+
 
 
 

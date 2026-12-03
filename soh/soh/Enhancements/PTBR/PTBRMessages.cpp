@@ -610,11 +610,13 @@ void OnPlayerUpdate() {
     const bool zTargeted = (player->focusActor != nullptr);
     const bool holdingShield = (player->stateFlags1 & PLAYER_STATE1_SHIELDING) != 0 ||
                                CHECK_BTN_ALL(input->cur.button, BTN_R);
-    const bool pressedA = CHECK_BTN_ALL(input->press.button, BTN_A);
+        const bool pressedR1 = CHECK_BTN_ALL(input->press.button, BTN_L);
+    const bool pressedL1 = CHECK_BTN_ALL(input->press.button, BTN_DDOWN);
+
     const bool onGround = (player->actor.bgCheckFlags & 1) != 0;
 
     // SHIELD BASH: Z-Target + Shield (R) + Action (A)
-    if (zTargeted && holdingShield && pressedA && sBashCooldown == 0 && onGround) {
+    if (zTargeted && holdingShield && pressedR1 && sBashCooldown == 0 && onGround) {
         sBashCooldown = 26;
         player->actor.speedXZ = 12.0f;
         player->actor.world.rot.y = player->actor.shape.rot.y;
@@ -639,7 +641,7 @@ void OnPlayerUpdate() {
     }
 
     // HELM SPLITTER: Z-Target + Jump Attack (A) against Stunned Enemy
-    if (sHelmState == 0 && zTargeted && pressedA && onGround) {
+    if (sHelmState == 0 && zTargeted && pressedL1 && onGround) {
         Actor* target = player->focusActor;
         if (IsCombatEnemy(target) && target->xzDistToPlayer <= kHelmTriggerRange &&
             target->freezeTimer > 0) {
